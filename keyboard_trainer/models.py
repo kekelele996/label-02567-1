@@ -12,6 +12,44 @@ from enum import Enum
 from typing import Dict, List, Optional
 
 
+class BadgeCategory(Enum):
+    """
+    徽章分类枚举
+
+    将徽章按类别分组展示。
+    """
+    TEST = "test"          # 测试类徽章
+    TRAINING = "training"  # 训练类徽章
+    MILESTONE = "milestone"  # 里程碑类徽章
+
+
+@dataclass
+class Badge:
+    """
+    成就徽章
+
+    表示一个可解锁的成就里程碑。
+
+    Attributes:
+        id: 徽章唯一标识符
+        name: 徽章名称
+        description: 徽章描述
+        category: 徽章分类
+        icon: 徽章图标（Unicode 字符）
+        unlocked_at: 解锁时间，None 表示尚未解锁
+    """
+    id: str
+    name: str
+    description: str
+    category: BadgeCategory
+    icon: str
+    unlocked_at: Optional[datetime] = None
+
+    @property
+    def is_unlocked(self) -> bool:
+        return self.unlocked_at is not None
+
+
 class TestType(Enum):
     """
     测试类型枚举

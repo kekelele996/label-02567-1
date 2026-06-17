@@ -8,6 +8,7 @@ Requirements: 4.1, 4.4, 4.5
 
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Dict, List, Optional
 
@@ -21,6 +22,17 @@ from keyboard_trainer.models import (
     TrainingSession,
 )
 from keyboard_trainer.test_controller import KeystrokeResult
+
+
+@dataclass
+class TrainingResult:
+    """训练结果"""
+    id: str
+    start_time: datetime
+    target_weak_keys: List[str]
+    total_characters: int
+    correct_characters: int
+    accuracy: float
 
 
 class TrainingController:
@@ -204,3 +216,40 @@ class TrainingController:
             return True
         
         return self._current_session.current_position >= len(self._current_session.content)
+
+    def finish_training(self) -> TrainingResult:
+        """
+        完成训练，汇总结果并持久化到 DataStore
+
+        Returns:
+            TrainingResult 训练结果
+        """
+        if self._current_session is None:
+            raise RuntimeError("No active training session")
+
+        session = self._current_session
+        total = len(session.keystrokes)
+        correct = sum(1 for k in session.keystrokes if k.status == KeystrokeStatus.CORRECT)
+        accuracy = correct / total if total > 0 else 0.0
+
+        result = TrainingResult(
+            id=session.id,
+            start_time=session.start_time,
+            target_weak_keys=session.target_weak_keys,
+            total_characters=total,
+            correct_characters=correct,
+            accuracy=accuracy,
+        )
+
+        if self.data_store:
+            self.data_store.save_training_session(
+                session_id=result.id,
+                start_time=result.start_time,
+                target_weak_keys=result.target_weak_keys,
+                total_characters=result.total_characters,
+                correct_characters=result.correct_characters,
+                accuracy=result.accuracy,
+            )
+
+        self._current_session = None
+        return result
