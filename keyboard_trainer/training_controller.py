@@ -22,7 +22,6 @@ from keyboard_trainer.models import (
 )
 from keyboard_trainer.test_controller import KeystrokeResult
 
-
 class TrainingController:
     """训练控制器，管理针对性训练流程"""
     
@@ -204,3 +203,35 @@ class TrainingController:
             return True
         
         return self._current_session.current_position >= len(self._current_session.content)
+
+    def finish_training(self) -> bool:
+        """
+        完成训练并保存记录
+        
+        Returns:
+            是否保存成功
+        """
+        if self._current_session is None:
+            return False
+        
+        session = self._current_session
+        end_time = datetime.now()
+        
+        total_chars = len(session.keystrokes)
+        correct_chars = sum(1 for k in session.keystrokes if k.status == KeystrokeStatus.CORRECT)
+        accuracy = correct_chars / total_chars if total_chars > 0 else 0.0
+        
+        success = True
+        if self.data_store:
+            success = self.data_store.save_training_session(
+                session_id=session.id,
+                start_time=session.start_time,
+                end_time=end_time,
+                target_weak_keys=session.target_weak_keys,
+                total_characters=total_chars,
+                correct_characters=correct_chars,
+                accuracy=accuracy,
+            )
+        
+        self._current_session = None
+        return success

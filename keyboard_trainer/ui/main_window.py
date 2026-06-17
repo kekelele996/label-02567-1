@@ -13,15 +13,16 @@ from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QStackedWidget, QFileDialog,
-    QMessageBox
+    QMessageBox, QScrollArea, QGridLayout
 )
 
+from keyboard_trainer.achievement_manager import AchievementManager
 from keyboard_trainer.data_store import DataStore
 from keyboard_trainer.file_handler import FileHandler
 from keyboard_trainer.report_generator import ReportGenerator
 from keyboard_trainer.test_controller import TestController
 from keyboard_trainer.training_controller import TrainingController
-from keyboard_trainer.models import ProficiencyReport, TestResult
+from keyboard_trainer.models import Badge, ProficiencyReport, TestResult
 from keyboard_trainer.ui.test_view import TestView
 from keyboard_trainer.ui.training_view import TrainingView
 from keyboard_trainer.ui.report_view import ReportView
@@ -36,6 +37,7 @@ class MainWindow(QMainWindow):
         self.data_store = data_store
         self.file_handler = FileHandler()
         self.report_generator = ReportGenerator(data_store)
+        self.achievement_manager = AchievementManager(data_store)
         
         self._init_ui()
         self._connect_signals()
@@ -85,13 +87,16 @@ class MainWindow(QMainWindow):
         
         # 显示主菜单
         self.stack.setCurrentIndex(0)
+        
+        # 初始刷新徽章显示
+        self._refresh_badge_display()
     
     def _create_menu_view(self):
         """创建主菜单视图"""
         menu_widget = QWidget()
         layout = QVBoxLayout(menu_widget)
-        layout.setSpacing(30)
-        layout.setContentsMargins(50, 50, 50, 50)
+        layout.setSpacing(20)
+        layout.setContentsMargins(50, 30, 50, 30)
         
         # 标题
         title = QLabel("键盘练习工具")
@@ -107,7 +112,9 @@ class MainWindow(QMainWindow):
         subtitle.setStyleSheet("color: #666;")
         layout.addWidget(subtitle)
         
-        layout.addStretch()
+        # 徽章区域
+        badge_section = self._create_badge_section()
+        layout.addWidget(badge_section)
         
         # 按钮区域
         button_layout = QVBoxLayout()
@@ -148,7 +155,6 @@ class MainWindow(QMainWindow):
         button_layout.addWidget(self.advanced_test_btn)
         
         layout.addLayout(button_layout)
-        layout.addStretch()
         
         # 版本信息
         version_label = QLabel("v1.0.0")
@@ -157,6 +163,142 @@ class MainWindow(QMainWindow):
         layout.addWidget(version_label)
         
         self.stack.addWidget(menu_widget)
+
+    def _create_badge_section(self) -> QWidget:
+        """创建徽章展示区域"""
+        section = QWidget()
+        section.setStyleSheet("""
+            QWidget {
+                background-color: #FFFFFF;
+                border-radius: 12px;
+                border: 1px solid #E0E0E0;
+            }
+        """)
+        
+        section_layout = QVBoxLayout(section)
+        section_layout.setContentsMargins(15, 10, 15, 10)
+        section_layout.setSpacing(8)
+        
+        # 标题行
+        header_layout = QHBoxLayout()
+        badge_title = QLabel("成就徽章")
+        badge_title.setFont(QFont("Arial", 14, QFont.Bold))
+        badge_title.setStyleSheet("color: #333; border: none; background: transparent;")
+        
+        self.badge_count_label = QLabel("0/13")
+        self.badge_count_label.setFont(QFont("Arial", 12))
+        self.badge_count_label.setStyleSheet("color: #666; border: none; background: transparent;")
+        
+        header_layout.addWidget(badge_title)
+        header_layout.addStretch()
+        header_layout.addWidget(self.badge_count_label)
+        section_layout.addLayout(header_layout)
+        
+        # 徽章滚动区域
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFixedHeight(100)
+        scroll_area.setStyleSheet("""
+            QScrollArea {
+                border: none;
+                background: transparent;
+            }
+            QScrollBar:horizontal {
+                height: 6px;
+                background: #F0F0F0;
+                border-radius: 3px;
+            }
+            QScrollBar::handle:horizontal {
+                background: #BDBDBD;
+                border-radius: 3px;
+            }
+        """)
+        
+        self.badge_container = QWidget()
+        self.badge_grid = QGridLayout(self.badge_container)
+        self.badge_grid.setSpacing(8)
+        scroll_area.setWidget(self.badge_container)
+        
+        section_layout.addWidget(scroll_area)
+        
+        return section
+
+    def _refresh_badge_display(self):
+        """刷新徽章显示"""
+        # 清空现有徽章
+        while self.badge_grid.count():
+            item = self.badge_grid.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+        
+        all_badges = self.achievement_manager.get_all_badges()
+        unlocked_ids = self.achievement_manager.get_unlocked_badge_ids()
+        
+        # 更新计数
+        self.badge_count_label.setText(f"{len(unlocked_ids)}/{len(all_badges)}")
+        
+        # 按类别排序：已解锁在前
+        sorted_badges = sorted(
+            all_badges,
+            key=lambda b: (b.badge_id not in unlocked_ids, b.category.value, b.badge_id)
+        )
+        
+        # 显示徽章（最多一行）
+        col = 0
+        for badge in sorted_badges[:13]:
+            badge_widget = self._create_badge_widget(badge, badge.badge_id in unlocked_ids)
+            self.badge_grid.addWidget(badge_widget, 0, col)
+            col += 1
+
+    def _create_badge_widget(self, badge: Badge, unlocked: bool) -> QWidget:
+        """创建单个徽章部件"""
+        widget = QWidget()
+        widget.setFixedSize(70, 80)
+        widget.setToolTip(f"{badge.name}\n{badge.description}")
+        
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(2)
+        
+        # 图标
+        icon_label = QLabel(badge.icon)
+        icon_label.setAlignment(Qt.AlignCenter)
+        icon_label.setFont(QFont("Arial", 24))
+        if not unlocked:
+            icon_label.setStyleSheet("""
+                QLabel {
+                    opacity: 0.3;
+                    color: #999;
+                }
+            """)
+            icon_label.setProperty("unlocked", False)
+        layout.addWidget(icon_label)
+        
+        # 名称
+        name_label = QLabel(badge.name)
+        name_label.setAlignment(Qt.AlignCenter)
+        name_label.setFont(QFont("Arial", 9))
+        name_label.setWordWrap(True)
+        if unlocked:
+            name_label.setStyleSheet("color: #333;")
+        else:
+            name_label.setStyleSheet("color: #BDBDBD;")
+        layout.addWidget(name_label)
+        
+        return widget
+
+    def _show_new_badges_popup(self, new_badges: list):
+        """显示新解锁徽章的弹窗"""
+        if not new_badges:
+            return
+        
+        badge_names = "\n".join([f"  {b.icon}  {b.name}" for b in new_badges])
+        QMessageBox.information(
+            self,
+            "恭喜解锁新成就！",
+            f"您解锁了以下徽章：\n\n{badge_names}"
+        )
     
     def _create_test_view(self):
         """创建测试视图"""
@@ -244,17 +386,33 @@ class MainWindow(QMainWindow):
     
     def _show_menu(self):
         """显示主菜单"""
+        self._refresh_badge_display()
         self.stack.setCurrentIndex(0)
     
     def _on_test_completed(self, result: TestResult):
         """测试完成处理"""
+        # 检查成就
+        new_badges = self.achievement_manager.check_test_achievements(result)
+        
         # 生成报告
         report = self.report_generator.generate_proficiency_report(result)
         self.show_report(report)
+        
+        # 显示新徽章
+        if new_badges:
+            self._show_new_badges_popup(new_badges)
     
     def _on_training_completed(self):
         """训练完成处理"""
-        QMessageBox.information(self, "训练完成", "恭喜完成本次训练！")
+        # 检查成就
+        new_badges = self.achievement_manager.check_training_achievements()
+        
+        # 显示新徽章
+        if new_badges:
+            self._show_new_badges_popup(new_badges)
+        else:
+            QMessageBox.information(self, "训练完成", "恭喜完成本次训练！")
+        
         self._show_menu()
     
     def _start_training_with_keys(self, weak_keys: list):

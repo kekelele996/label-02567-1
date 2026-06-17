@@ -275,6 +275,7 @@ class TrainingView(QWidget):
         self.start_button.setText("重新训练")
         self.virtual_keyboard.reset_highlight()
         
+        self.training_controller.finish_training()
         self.training_completed.emit()
     
     def _go_back(self):
