@@ -280,3 +280,57 @@ class FileInfo:
     name: str
     size: int
     character_count: int
+
+
+class BadgeCategory(Enum):
+    """
+    徽章类别枚举
+    
+    定义徽章的分类。
+    """
+    SPEED = "speed"        # 速度徽章
+    ACCURACY = "accuracy"  # 准确率徽章
+    PRACTICE = "practice"  # 练习次数徽章
+    TRAINING = "training"  # 训练次数徽章
+
+
+@dataclass
+class BadgeDefinition:
+    """
+    徽章定义
+    
+    描述一个徽章的基本信息和解锁条件。
+    
+    Attributes:
+        id: 徽章唯一标识符
+        name: 徽章名称
+        description: 徽章描述
+        category: 徽章类别
+        icon: 徽章图标字符（用于显示）
+        threshold_value: 解锁阈值（如 WPM 值、准确率、次数等）
+        color: 徽章颜色
+    """
+    id: str
+    name: str
+    description: str
+    category: BadgeCategory
+    icon: str
+    threshold_value: float
+    color: str
+
+
+@dataclass
+class EarnedBadge:
+    """
+    已获得的徽章
+    
+    记录用户已解锁的徽章信息。
+    
+    Attributes:
+        badge_id: 徽章 ID
+        earned_at: 获得时间
+        source_test_id: 触发解锁的测试 ID（可选）
+    """
+    badge_id: str
+    earned_at: datetime
+    source_test_id: Optional[str] = None

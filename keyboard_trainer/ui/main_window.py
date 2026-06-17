@@ -21,10 +21,12 @@ from keyboard_trainer.file_handler import FileHandler
 from keyboard_trainer.report_generator import ReportGenerator
 from keyboard_trainer.test_controller import TestController
 from keyboard_trainer.training_controller import TrainingController
+from keyboard_trainer.badge_manager import BadgeManager
 from keyboard_trainer.models import ProficiencyReport, TestResult
 from keyboard_trainer.ui.test_view import TestView
 from keyboard_trainer.ui.training_view import TrainingView
 from keyboard_trainer.ui.report_view import ReportView
+from keyboard_trainer.ui.badge_display import BadgeDisplay
 
 
 class MainWindow(QMainWindow):
@@ -36,6 +38,7 @@ class MainWindow(QMainWindow):
         self.data_store = data_store
         self.file_handler = FileHandler()
         self.report_generator = ReportGenerator(data_store)
+        self.badge_manager = BadgeManager(data_store)
         
         self._init_ui()
         self._connect_signals()
@@ -148,6 +151,11 @@ class MainWindow(QMainWindow):
         button_layout.addWidget(self.advanced_test_btn)
         
         layout.addLayout(button_layout)
+        
+        # 徽章展示区域
+        self.badge_display = BadgeDisplay(self.badge_manager)
+        layout.addWidget(self.badge_display)
+        
         layout.addStretch()
         
         # 版本信息
@@ -160,13 +168,13 @@ class MainWindow(QMainWindow):
     
     def _create_test_view(self):
         """创建测试视图"""
-        self.test_controller = TestController(self.data_store)
+        self.test_controller = TestController(self.data_store, self.badge_manager)
         self.test_view = TestView(self.test_controller)
         self.stack.addWidget(self.test_view)
     
     def _create_training_view(self):
         """创建训练视图"""
-        self.training_controller = TrainingController(self.data_store)
+        self.training_controller = TrainingController(self.data_store, badge_manager=self.badge_manager)
         self.training_view = TrainingView(self.training_controller)
         self.stack.addWidget(self.training_view)
     
@@ -185,10 +193,12 @@ class MainWindow(QMainWindow):
         # 测试视图信号
         self.test_view.test_completed.connect(self._on_test_completed)
         self.test_view.back_requested.connect(self._show_menu)
+        self.test_view.badges_earned.connect(self._on_badges_earned)
         
         # 训练视图信号
         self.training_view.training_completed.connect(self._on_training_completed)
         self.training_view.back_requested.connect(self._show_menu)
+        self.training_view.badges_earned.connect(self._on_badges_earned)
         
         # 报告视图信号
         self.report_view.start_training_requested.connect(self._start_training_with_keys)
@@ -244,6 +254,7 @@ class MainWindow(QMainWindow):
     
     def _show_menu(self):
         """显示主菜单"""
+        self.badge_display.refresh()
         self.stack.setCurrentIndex(0)
     
     def _on_test_completed(self, result: TestResult):
@@ -256,6 +267,30 @@ class MainWindow(QMainWindow):
         """训练完成处理"""
         QMessageBox.information(self, "训练完成", "恭喜完成本次训练！")
         self._show_menu()
+    
+    def _on_badges_earned(self, badges: list):
+        """徽章解锁处理"""
+        if not badges:
+            return
+        
+        # 刷新徽章显示
+        self.badge_display.refresh()
+        
+        # 显示解锁通知
+        self._show_badge_unlock_dialog(badges)
+    
+    def _show_badge_unlock_dialog(self, badges: list):
+        """显示徽章解锁对话框"""
+        if len(badges) == 1:
+            badge = badges[0]
+            message = f"🎉 恭喜解锁新徽章！\n\n"
+            message += f"{badge.icon}  {badge.name}\n"
+            message += f"    {badge.description}"
+            QMessageBox.information(self, "解锁新徽章", message)
+        else:
+            badge_text = "\n".join([f"{b.icon}  {b.name} - {b.description}" for b in badges])
+            message = f"🎉 恭喜解锁 {len(badges)} 个新徽章！\n\n{badge_text}"
+            QMessageBox.information(self, "解锁新徽章", message)
     
     def _start_training_with_keys(self, weak_keys: list):
         """使用指定薄弱按键开始训练"""

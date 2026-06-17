@@ -21,6 +21,7 @@ from keyboard_trainer.models import (
     TestResult,
     TestType,
 )
+from keyboard_trainer.badge_manager import BadgeManager
 
 
 @dataclass
@@ -46,16 +47,22 @@ class KeystrokeResult:
 class TestController:
     """测试控制器，管理打字测试流程"""
     
-    def __init__(self, data_store: Optional[DataStore] = None):
+    def __init__(
+        self, 
+        data_store: Optional[DataStore] = None,
+        badge_manager: Optional[BadgeManager] = None
+    ):
         """
         初始化测试控制器
         
         Args:
             data_store: 数据存储实例
+            badge_manager: 徽章管理器实例
         """
         self.data_store = data_store
         self.content_generator = ContentGenerator()
         self.key_analyzer = KeyAnalyzer()
+        self.badge_manager = badge_manager or BadgeManager(data_store)
         self._current_session: Optional[TestSession] = None
         self._last_keystroke_time: float = 0
     
@@ -166,14 +173,25 @@ class TestController:
             keystrokes=session.keystrokes
         )
         
-        # 保存结果
+        # 保存结果并检测徽章
+        self._last_earned_badges = []
         if self.data_store:
             self.data_store.save_test_result(result)
+            self._last_earned_badges = self.badge_manager.check_test_badges(result)
         
         # 清除当前会话
         self._current_session = None
         
         return result
+    
+    def get_last_earned_badges(self) -> list:
+        """
+        获取上次测试后新解锁的徽章
+        
+        Returns:
+            新解锁的徽章定义列表
+        """
+        return getattr(self, '_last_earned_badges', [])
     
     def get_current_position(self) -> int:
         """

@@ -15,6 +15,8 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from keyboard_trainer.models import (
+    BadgeCategory,
+    EarnedBadge,
     KeyStatistics,
     KeystrokeRecord,
     KeystrokeStatus,
@@ -105,6 +107,29 @@ class DataStore:
                 average_response_time REAL NOT NULL,
                 severity_score REAL NOT NULL,
                 identified_at TEXT NOT NULL
+            )
+        """)
+        
+        # 已获得徽章表
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS earned_badges (
+                badge_id TEXT PRIMARY KEY,
+                earned_at TEXT NOT NULL,
+                source_test_id TEXT
+            )
+        """)
+        
+        # 训练会话统计表
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS training_stats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                duration REAL NOT NULL,
+                total_characters INTEGER NOT NULL,
+                correct_characters INTEGER NOT NULL,
+                accuracy REAL NOT NULL,
+                target_weak_keys TEXT NOT NULL
             )
         """)
         
@@ -336,6 +361,225 @@ class DataStore:
             logger.error(f"Failed to save weak keys: {e}")
             return False
 
+    def save_training_session(
+        self,
+        session_id: str,
+        duration: float,
+        total_characters: int,
+        correct_characters: int,
+        accuracy: float,
+        target_weak_keys: List[str]
+    ) -> bool:
+        """
+        保存训练会话统计
+        
+        Args:
+            session_id: 会话 ID
+            duration: 持续时间（秒）
+            total_characters: 总字符数
+            correct_characters: 正确字符数
+            accuracy: 准确率
+            target_weak_keys: 目标薄弱按键列表
+            
+        Returns:
+            保存是否成功
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            cursor.execute("""
+                INSERT INTO training_stats
+                (session_id, timestamp, duration, total_characters,
+                 correct_characters, accuracy, target_weak_keys)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (
+                session_id,
+                datetime.now().isoformat(),
+                duration,
+                total_characters,
+                correct_characters,
+                accuracy,
+                ",".join(target_weak_keys)
+            ))
+            
+            conn.commit()
+            return True
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to save training session: {e}")
+            return False
+    
+    def earn_badge(self, badge_id: str, source_test_id: str = None) -> bool:
+        """
+        标记徽章为已获得（幂等操作）
+        
+        Args:
+            badge_id: 徽章 ID
+            source_test_id: 触发解锁的测试 ID
+            
+        Returns:
+            是否是新解锁的徽章
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            # 检查是否已获得
+            cursor.execute("SELECT badge_id FROM earned_badges WHERE badge_id = ?", (badge_id,))
+            if cursor.fetchone():
+                return False
+            
+            # 插入新获得的徽章
+            cursor.execute("""
+                INSERT INTO earned_badges (badge_id, earned_at, source_test_id)
+                VALUES (?, ?, ?)
+            """, (badge_id, datetime.now().isoformat(), source_test_id))
+            
+            conn.commit()
+            logger.info(f"Earned badge: {badge_id}")
+            return True
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to earn badge: {e}")
+            return False
+    
+    def get_earned_badges(self) -> List[EarnedBadge]:
+        """
+        获取所有已获得的徽章
+        
+        Returns:
+            已获得徽章列表
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            cursor.execute("""
+                SELECT badge_id, earned_at, source_test_id
+                FROM earned_badges
+                ORDER BY earned_at DESC
+            """)
+            
+            badges = []
+            for row in cursor.fetchall():
+                badges.append(EarnedBadge(
+                    badge_id=row[0],
+                    earned_at=datetime.fromisoformat(row[1]),
+                    source_test_id=row[2]
+                ))
+            
+            return badges
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get earned badges: {e}")
+            return []
+    
+    def has_badge(self, badge_id: str) -> bool:
+        """
+        检查是否已获得某个徽章
+        
+        Args:
+            badge_id: 徽章 ID
+            
+        Returns:
+            是否已获得
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            cursor.execute("SELECT 1 FROM earned_badges WHERE badge_id = ?", (badge_id,))
+            return cursor.fetchone() is not None
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to check badge: {e}")
+            return False
+    
+    def get_test_count(self, test_type: TestType = None) -> int:
+        """
+        获取测试总次数
+        
+        Args:
+            test_type: 测试类型，None 表示所有类型
+            
+        Returns:
+            测试次数
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            if test_type:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM test_results WHERE test_type = ?",
+                    (test_type.value,)
+                )
+            else:
+                cursor.execute("SELECT COUNT(*) FROM test_results")
+            
+            return cursor.fetchone()[0]
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get test count: {e}")
+            return 0
+    
+    def get_best_wpm(self) -> float:
+        """
+        获取历史最高 WPM
+        
+        Returns:
+            最高 WPM
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            cursor.execute("SELECT MAX(wpm) FROM test_results")
+            result = cursor.fetchone()[0]
+            return result if result else 0.0
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get best wpm: {e}")
+            return 0.0
+    
+    def get_best_accuracy(self) -> float:
+        """
+        获取历史最高准确率
+        
+        Returns:
+            最高准确率
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            cursor.execute("SELECT MAX(accuracy) FROM test_results")
+            result = cursor.fetchone()[0]
+            return result if result else 0.0
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get best accuracy: {e}")
+            return 0.0
+    
+    def get_training_count(self) -> int:
+        """
+        获取训练会话总次数
+        
+        Returns:
+            训练次数
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            cursor.execute("SELECT COUNT(*) FROM training_stats")
+            return cursor.fetchone()[0]
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get training count: {e}")
+            return 0
+
     def validate_data_integrity(self) -> bool:
         """
         验证数据完整性
@@ -351,10 +595,14 @@ class DataStore:
             cursor.execute("""
                 SELECT name FROM sqlite_master 
                 WHERE type='table' AND name IN 
-                ('test_results', 'key_statistics', 'keystroke_records', 'weak_keys')
+                ('test_results', 'key_statistics', 'keystroke_records', 'weak_keys',
+                 'earned_badges', 'training_stats')
             """)
             tables = {row[0] for row in cursor.fetchall()}
-            required_tables = {'test_results', 'key_statistics', 'keystroke_records', 'weak_keys'}
+            required_tables = {
+                'test_results', 'key_statistics', 'keystroke_records', 'weak_keys',
+                'earned_badges', 'training_stats'
+            }
             
             if not required_tables.issubset(tables):
                 logger.warning("Missing required tables")
