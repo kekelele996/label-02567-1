@@ -17,6 +17,8 @@ from keyboard_trainer.key_analyzer import KeyAnalyzer
 from keyboard_trainer.models import (
     KeystrokeRecord,
     KeystrokeStatus,
+    TestResult,
+    TestType,
     TrainingProgress,
     TrainingSession,
 )
@@ -204,3 +206,49 @@ class TrainingController:
             return True
         
         return self._current_session.current_position >= len(self._current_session.content)
+
+    def finish_training(self) -> TestResult:
+        """
+        完成训练并返回结果
+        
+        Returns:
+            TestResult 训练结果（类型为 TRAINING）
+        """
+        if self._current_session is None:
+            raise RuntimeError("No active training session")
+        
+        session = self._current_session
+        end_time = time.time()
+        start_time = session.start_time.timestamp()
+        duration = end_time - start_time
+        
+        # 分析按键数据
+        analysis = self.key_analyzer.analyze_keystrokes(session.keystrokes, duration)
+        
+        # 计算统计数据
+        total_chars = len(session.keystrokes)
+        correct_chars = sum(1 for k in session.keystrokes if k.status == KeystrokeStatus.CORRECT)
+        
+        # 创建测试结果（训练类型）
+        result = TestResult(
+            id=session.id,
+            test_type=TestType.TRAINING,
+            timestamp=datetime.now(),
+            duration=duration,
+            total_characters=total_chars,
+            correct_characters=correct_chars,
+            wpm=analysis.overall_wpm,
+            cpm=analysis.overall_cpm,
+            accuracy=analysis.overall_accuracy,
+            key_statistics=analysis.per_key_statistics,
+            keystrokes=session.keystrokes
+        )
+        
+        # 保存结果
+        if self.data_store:
+            self.data_store.save_test_result(result)
+        
+        # 清除当前会话
+        self._current_session = None
+        
+        return result

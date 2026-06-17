@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from keyboard_trainer.models import (
+    EarnedBadge,
     KeyStatistics,
     KeystrokeRecord,
     KeystrokeStatus,
@@ -105,6 +106,17 @@ class DataStore:
                 average_response_time REAL NOT NULL,
                 severity_score REAL NOT NULL,
                 identified_at TEXT NOT NULL
+            )
+        """)
+        
+        # 已获得徽章表
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS earned_badges (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                badge_id TEXT NOT NULL UNIQUE,
+                earned_at TEXT NOT NULL,
+                test_result_id TEXT,
+                FOREIGN KEY (test_result_id) REFERENCES test_results(id)
             )
         """)
         
@@ -336,6 +348,71 @@ class DataStore:
             logger.error(f"Failed to save weak keys: {e}")
             return False
 
+    def save_earned_badge(self, badge: EarnedBadge) -> bool:
+        """
+        保存已获得的徽章
+        
+        Args:
+            badge: 已获得的徽章
+            
+        Returns:
+            保存是否成功
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            cursor.execute("""
+                INSERT OR IGNORE INTO earned_badges
+                (badge_id, earned_at, test_result_id)
+                VALUES (?, ?, ?)
+            """, (
+                badge.badge_id,
+                badge.earned_at.isoformat(),
+                badge.test_result_id
+            ))
+            
+            conn.commit()
+            
+            if cursor.rowcount > 0:
+                logger.info(f"Earned badge: {badge.badge_id}")
+                return True
+            return False
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to save earned badge: {e}")
+            return False
+
+    def get_earned_badges(self) -> List[EarnedBadge]:
+        """
+        获取所有已获得的徽章
+        
+        Returns:
+            已获得徽章列表，按获得时间倒序排列
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            cursor.execute("""
+                SELECT badge_id, earned_at, test_result_id
+                FROM earned_badges
+                ORDER BY earned_at DESC
+            """)
+            
+            return [
+                EarnedBadge(
+                    badge_id=row[0],
+                    earned_at=datetime.fromisoformat(row[1]),
+                    test_result_id=row[2]
+                )
+                for row in cursor.fetchall()
+            ]
+            
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get earned badges: {e}")
+            return []
+
     def validate_data_integrity(self) -> bool:
         """
         验证数据完整性
@@ -351,10 +428,10 @@ class DataStore:
             cursor.execute("""
                 SELECT name FROM sqlite_master 
                 WHERE type='table' AND name IN 
-                ('test_results', 'key_statistics', 'keystroke_records', 'weak_keys')
+                ('test_results', 'key_statistics', 'keystroke_records', 'weak_keys', 'earned_badges')
             """)
             tables = {row[0] for row in cursor.fetchall()}
-            required_tables = {'test_results', 'key_statistics', 'keystroke_records', 'weak_keys'}
+            required_tables = {'test_results', 'key_statistics', 'keystroke_records', 'weak_keys', 'earned_badges'}
             
             if not required_tables.issubset(tables):
                 logger.warning("Missing required tables")
