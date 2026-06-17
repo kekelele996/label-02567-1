@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
     QProgressBar, QPushButton, QTextEdit
 )
 
+from keyboard_trainer.models import TestResult
 from keyboard_trainer.training_controller import TrainingController
 from keyboard_trainer.ui.virtual_keyboard import VirtualKeyboard
 
@@ -24,7 +25,7 @@ class TrainingView(QWidget):
     """训练视图，显示针对性训练界面"""
     
     # 信号
-    training_completed = pyqtSignal()  # 训练完成信号
+    training_completed = pyqtSignal(TestResult)  # 训练完成信号，携带训练结果
     back_requested = pyqtSignal()  # 返回主菜单信号
     
     def __init__(self, training_controller: Optional[TrainingController] = None, parent=None):
@@ -275,7 +276,9 @@ class TrainingView(QWidget):
         self.start_button.setText("重新训练")
         self.virtual_keyboard.reset_highlight()
         
-        self.training_completed.emit()
+        # 获取训练结果
+        result = self.training_controller.finish_training()
+        self.training_completed.emit(result)
     
     def _go_back(self):
         """返回主菜单"""
