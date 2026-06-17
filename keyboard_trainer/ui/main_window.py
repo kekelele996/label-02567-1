@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
     QMessageBox
 )
 
+from keyboard_trainer.badge_manager import BadgeManager
 from keyboard_trainer.data_store import DataStore
 from keyboard_trainer.file_handler import FileHandler
 from keyboard_trainer.report_generator import ReportGenerator
@@ -25,6 +26,7 @@ from keyboard_trainer.models import ProficiencyReport, TestResult
 from keyboard_trainer.ui.test_view import TestView
 from keyboard_trainer.ui.training_view import TrainingView
 from keyboard_trainer.ui.report_view import ReportView
+from keyboard_trainer.ui.badge_view import BadgePanel
 
 
 class MainWindow(QMainWindow):
@@ -36,6 +38,7 @@ class MainWindow(QMainWindow):
         self.data_store = data_store
         self.file_handler = FileHandler()
         self.report_generator = ReportGenerator(data_store)
+        self.badge_manager = BadgeManager(data_store)
         
         self._init_ui()
         self._connect_signals()
@@ -150,6 +153,10 @@ class MainWindow(QMainWindow):
         layout.addLayout(button_layout)
         layout.addStretch()
         
+        # 徽章面板
+        self._badge_panel = None
+        self._init_badge_panel(layout)
+        
         # 版本信息
         version_label = QLabel("v1.0.0")
         version_label.setAlignment(Qt.AlignCenter)
@@ -157,6 +164,33 @@ class MainWindow(QMainWindow):
         layout.addWidget(version_label)
         
         self.stack.addWidget(menu_widget)
+    
+    def _init_badge_panel(self, parent_layout: QVBoxLayout):
+        """初始化徽章面板"""
+        badges = self.badge_manager.get_all_badges()
+        self._badge_panel = BadgePanel(badges)
+        parent_layout.addWidget(self._badge_panel)
+    
+    def _refresh_badge_panel(self):
+        """刷新徽章面板"""
+        if self._badge_panel is None:
+            return
+        badges = self.badge_manager.get_all_badges()
+        parent = self._badge_panel.parent()
+        if parent is None:
+            return
+
+        layout = parent.layout()
+        if layout is None:
+            return
+
+        idx = layout.indexOf(self._badge_panel)
+        if idx < 0:
+            return
+
+        self._badge_panel.deleteLater()
+        self._badge_panel = BadgePanel(badges)
+        layout.insertWidget(idx, self._badge_panel)
     
     def _create_test_view(self):
         """创建测试视图"""
@@ -244,17 +278,40 @@ class MainWindow(QMainWindow):
     
     def _show_menu(self):
         """显示主菜单"""
+        self._refresh_badge_panel()
         self.stack.setCurrentIndex(0)
     
     def _on_test_completed(self, result: TestResult):
         """测试完成处理"""
+        # 检测并解锁徽章
+        newly_unlocked = self.badge_manager.check_and_unlock(result)
+        
         # 生成报告
         report = self.report_generator.generate_proficiency_report(result)
         self.show_report(report)
+        
+        # 提示新解锁的徽章
+        if newly_unlocked:
+            badge_names = "、".join(b.name for b in newly_unlocked)
+            QMessageBox.information(
+                self, "成就解锁",
+                f"恭喜解锁新徽章：{badge_names}！"
+            )
     
-    def _on_training_completed(self):
-        """训练完成处理"""
-        QMessageBox.information(self, "训练完成", "恭喜完成本次训练！")
+    def _on_training_completed(self, _result):
+        """训练完成处理（记录已由 TrainingController.finish_training 持久化）"""
+        newly_unlocked = self.badge_manager.check_and_unlock_training()
+        
+        if newly_unlocked:
+            badge_names = "、".join(b.name for b in newly_unlocked)
+            QMessageBox.information(
+                self, "训练完成",
+                f"恭喜完成本次训练！\n解锁新徽章：{badge_names}！"
+            )
+        else:
+            QMessageBox.information(self, "训练完成", "恭喜完成本次训练！")
+        
+        self._refresh_badge_panel()
         self._show_menu()
     
     def _start_training_with_keys(self, weak_keys: list):
