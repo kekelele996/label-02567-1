@@ -26,6 +26,7 @@ class TrainingView(QWidget):
     # 信号
     training_completed = pyqtSignal()  # 训练完成信号
     back_requested = pyqtSignal()  # 返回主菜单信号
+    badges_earned = pyqtSignal(list)  # 徽章解锁信号，传递新获得的徽章列表
     
     def __init__(self, training_controller: Optional[TrainingController] = None, parent=None):
         super().__init__(parent)
@@ -271,9 +272,14 @@ class TrainingView(QWidget):
         """完成训练"""
         self._is_training_active = False
         
+        new_badges = self.training_controller.finish_training()
+        
         self.start_button.setEnabled(True)
         self.start_button.setText("重新训练")
         self.virtual_keyboard.reset_highlight()
+        
+        if new_badges:
+            self.badges_earned.emit(new_badges)
         
         self.training_completed.emit()
     

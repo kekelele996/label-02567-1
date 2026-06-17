@@ -21,6 +21,7 @@ from keyboard_trainer.models import (
     TrainingSession,
 )
 from keyboard_trainer.test_controller import KeystrokeResult
+from keyboard_trainer.badge_manager import BadgeManager
 
 
 class TrainingController:
@@ -29,7 +30,8 @@ class TrainingController:
     def __init__(
         self, 
         data_store: Optional[DataStore] = None, 
-        content_generator: Optional[ContentGenerator] = None
+        content_generator: Optional[ContentGenerator] = None,
+        badge_manager: Optional[BadgeManager] = None
     ):
         """
         初始化训练控制器
@@ -37,10 +39,12 @@ class TrainingController:
         Args:
             data_store: 数据存储实例
             content_generator: 内容生成器实例
+            badge_manager: 徽章管理器实例
         """
         self.data_store = data_store
         self.content_generator = content_generator or ContentGenerator()
         self.key_analyzer = KeyAnalyzer()
+        self.badge_manager = badge_manager or BadgeManager(data_store)
         self._current_session: Optional[TrainingSession] = None
         self._last_keystroke_time: float = 0
     
@@ -204,3 +208,40 @@ class TrainingController:
             return True
         
         return self._current_session.current_position >= len(self._current_session.content)
+    
+    def finish_training(self) -> List:
+        """
+        完成训练，保存统计并检测徽章
+        
+        Returns:
+            新解锁的徽章列表
+        """
+        if self._current_session is None:
+            raise RuntimeError("No active training session")
+        
+        session = self._current_session
+        start_timestamp = session.start_time.timestamp()
+        end_time = time.time()
+        duration = end_time - start_timestamp
+        
+        total_chars = len(session.keystrokes)
+        correct_chars = sum(1 for k in session.keystrokes if k.status == KeystrokeStatus.CORRECT)
+        accuracy = correct_chars / total_chars if total_chars > 0 else 0.0
+        
+        newly_earned = []
+        
+        if self.data_store:
+            self.data_store.save_training_session(
+                session_id=session.id,
+                duration=duration,
+                total_characters=total_chars,
+                correct_characters=correct_chars,
+                accuracy=accuracy,
+                target_weak_keys=session.target_weak_keys
+            )
+            
+            newly_earned = self.badge_manager.check_training_badges()
+        
+        self._current_session = None
+        
+        return newly_earned

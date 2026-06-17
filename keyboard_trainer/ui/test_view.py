@@ -27,6 +27,7 @@ class TestView(QWidget):
     # 信号
     test_completed = pyqtSignal(object)  # 测试完成信号，传递 TestResult
     back_requested = pyqtSignal()  # 返回主菜单信号
+    badges_earned = pyqtSignal(list)  # 徽章解锁信号，传递新获得的徽章列表
     
     def __init__(self, test_controller: Optional[TestController] = None, parent=None):
         super().__init__(parent)
@@ -247,6 +248,11 @@ class TestView(QWidget):
         self.start_button.setEnabled(True)
         self.start_button.setText("重新测试")
         self.virtual_keyboard.reset_highlight()
+        
+        # 检查新解锁的徽章
+        new_badges = self.test_controller.get_last_earned_badges()
+        if new_badges:
+            self.badges_earned.emit(new_badges)
         
         self.test_completed.emit(result)
     
